@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Working memory and digital multitasking</title>
+<meta name="claude:search" content="A digit span working memory experiment with random assignment to one of two groups: digits alone, or digits while answering pop-up yes or no prompts. It gives copyable results and compares the groups from pasted data.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef0f6;--card:#fff;--ink:#1d2140;--soft:#575d7e;--line:#cdd1e2;--act:#3b46c4;--onact:#fff;--alert:#d7264a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14172b;--card:#20243f;--ink:#eceefa;--soft:#a9aecb;--line:#3a3f63;--act:#8d97ff;--onact:#10122a;--alert:#ff6b85;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14172b;--card:#20243f;--ink:#eceefa;--soft:#a9aecb;--line:#3a3f63;--act:#8d97ff;--onact:#10122a;--alert:#ff6b85;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 'Atkinson Hyperlegible',system-ui,sans-serif}
+main{max-width:600px;margin:0 auto;padding:24px 18px}
+h1{font-size:1.9rem;line-height:1.2}
+button{font:inherit;font-weight:700;border:0;border-radius:10px;padding:12px 22px;background:var(--act);color:var(--onact);cursor:pointer;touch-action:manipulation}
+button:focus-visible,input:focus-visible{outline:3px solid var(--alert);outline-offset:2px}
+input[type=text],textarea{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+label{display:block;margin:14px 0}
+#task{text-align:center}
+#slot{height:128px;margin-bottom:8px;text-align:left}
+#note{display:none;background:var(--card);border:2px solid var(--alert);border-radius:14px;padding:10px 14px}
+#note p{margin:2px 0 8px}
+#note button{padding:6px 16px}
+#letter{font-size:6rem;font-weight:700;height:200px;line-height:200px}
+#answer{font-size:2rem;text-align:center;letter-spacing:.2em;margin-top:8px}
+.wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;margin:16px 0}
+td,th{padding:9px 6px;border-bottom:1px solid var(--line);text-align:right}
+td:first-child,th:first-child{text-align:left}
+.soft{color:var(--soft)}
+</style>
+</head>
+<body>
+<main>
+<section id="intro">
+<h1>How many digits can you remember?</h1>
+<p>Digits appear one at a time. When they stop, type them in the <b>same order</b>. There are 5 lists, from 3 to 7 digits.</p>
+<p>You will be randomly assigned to a group. Some people also answer a yes or no question while the digits are showing.</p>
+<p class="soft">There is one practice list, then the test, which takes about 1 minute. Please don’t write the digits down. Taking part is voluntary and you can close the page at any time. Your name and results are sent only when you tap Send my results at the end.</p>
+<label>Name<input type="text" id="pid" placeholder="Your name"></label>
+<label><input type="checkbox" id="sound" checked> Play a sound with each prompt, if your group gets them</label>
+<button id="start">I agree, start practice</button>
+</section>
+<section id="ready" hidden><h1 id="rtitle"></h1><p id="rtext"></p><button id="go">Start block</button></section>
+<section id="task" hidden>
+<div id="slot"><div id="note" role="status"><p id="msg"></p><button id="yes">Yes (Y)</button> <button id="no">No (N)</button></div></div>
+<div class="soft" id="count"></div>
+<div id="letter" aria-live="assertive"></div>
+<div id="recall" hidden><label>Type the digits in order<input type="text" id="answer" inputmode="numeric" autocomplete="off"></label><button id="done">Check answer</button></div>
+</section>
+<section id="results" hidden>
+<h1>Your results</h1>
+<p id="summary"></p>
+<div class="wrap"><table id="table"></table></div>
+<p class="soft">One short session is a demonstration, not a measure of your ability. Practice and tiredness also change scores.</p>
+<p><a id="send" target="_blank" rel="noopener" style="display:inline-block;font-weight:700;text-decoration:none;border-radius:10px;padding:12px 22px;background:var(--act);color:var(--onact)">Send my results</a></p>
+<p>Tapping the button sends your results straight to the researcher. Tap it once.</p>
+<p class="soft">If you do not see a message that your response was recorded, copy your results and send them to the researcher.</p>
+<button id="copy">Copy my results</button>
+<p><textarea id="csv" rows="6" readonly aria-label="My results"></textarea></p>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const ASK=[['Is 7 + 5 = 12?',true],['Is 9 − 4 = 6?',false],['Is a banana a fruit?',true],['Is Monday a month?',false],['Is 3 × 4 = 12?',true],['Can a fish ride a bicycle?',false],['Is ice frozen water?',true],['Is 15 smaller than 11?',false]];
+const rnd=a=>a[Math.random()*a.length|0];
+let group,practice,len,attempt,seq,span,correct,passed,showing,note=null,notes=[],log=[],hidden=0,audio,timers=[];
+const show=id=>['intro','ready','task','results'].forEach(s=>$(s).hidden=s!==id);
+function prepare(){
+  show('ready');
+  $('rtitle').textContent=practice?'Practice':'Test';
+  $('rtext').textContent=(group==='B'?'Remember the digits and answer the question that appears with Yes or No. Both tasks matter.':'Remember the digits in order.')+(practice?' This list is not scored.':'');
+}
+function run(){
+  show('task');$('recall').hidden=true;closeNote();
+  seq=[];while(seq.length<len){const d=Math.random()*10|0;if(d!==seq[seq.length-1])seq.push(d)}
+  $('count').textContent=len+' digits';$('letter').textContent='Ready';showing=true;
+  seq.forEach((d,k)=>timers.push(setTimeout(()=>$('letter').textContent=d,1000+k*1000),setTimeout(()=>$('letter').textContent='',1700+k*1000)));
+  if(group==='B')timers.push(setTimeout(notify,1500));
+  timers.push(setTimeout(()=>{showing=false;recall()},1000+len*1000));
+}
+function recall(){
+  if(showing||note)return;
+  $('recall').hidden=false;$('answer').value='';$('answer').focus();
+}
+function notify(){
+  const [text,answer]=rnd(ASK);
+  note={answer,replied:false,correct:false};if(!practice)notes.push(note);
+  $('msg').textContent=text;$('note').style.display='block';
+  if(audio){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=880;g.gain.value=.08;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.12)}
+}
+function closeNote(){note=null;$('note').style.display='none'}
+function reply(value){
+  if(!note)return;
+  note.replied=true;note.correct=value===note.answer;closeNote();recall();
+}
+function submit(){
+  const typed=$('answer').value.replace(/\D/g,'');
+  if($('recall').hidden||!typed)return;
+  $('recall').hidden=true;timers.forEach(clearTimeout);timers=[];
+  if(practice){practice=false;len=3;return prepare()}
+  const ok=typed===seq.join('');
+  log.push(['list',code(),group,len,seq.join(''),typed,+ok]);
+  if(ok){correct++;span=len}
+  if(len===7)return report();
+  len++;
+  $('letter').textContent='';timers.push(setTimeout(run,600));
+}
+function report(){
+  show('results');
+  const right=notes.filter(x=>x.correct).length,pct=notes.length?Math.round(100*right/notes.length):'N/A';
+  $('summary').textContent=group==='A'?'You were in Group A: digits only.':'You were in Group B: digits plus questions.';
+  const rows=[['Digit span',span],['Lists correct',correct]];
+  if(group==='B')rows.push(['Questions correct',right+' / '+notes.length]);
+  $('table').innerHTML=rows.map(r=>'<tr><td>'+r.join('</td><td>')+'</td></tr>').join('');
+  const id=code(),line=['result',id,group,span,correct,pct,hidden].join(',');
+  $('send').href='https://docs.google.com/forms/d/e/1FAIpQLSexJDcdkFozW_P6dE3fOEfvgTUP0qk-asZxs0TLHOT3JE0GfQ/formResponse?usp=pp_url&'+new URLSearchParams({'submit':'Submit','entry.1965007174':id,'entry.1954359095':group,'entry.296002854':span,'entry.287809810':correct,'entry.1072124296':pct,'entry.416121747':hidden});
+  $('csv').value=[line,...log.map(r=>r.join(','))].join('\n');
+}
+$('start').onclick=()=>{
+  if($('sound').checked){try{audio=new AudioContext()}catch(e){}}
+  if(!$('pid').value.trim()){$('pid').placeholder='Enter your name first';$('pid').focus();return}
+  const key='group:'+code();group=null;
+  try{group=localStorage.getItem(key)}catch(e){}
+  if(!group){group=crypto.getRandomValues(new Uint8Array(1))[0]<128?'A':'B';try{localStorage.setItem(key,group)}catch(e){}}
+  practice=true;len=3;attempt=0;passed=0;span=0;correct=0;prepare();
+};
+$('go').onclick=()=>{$('go').blur();run()};
+$('done').onclick=submit;$('yes').onpointerdown=()=>reply(true);$('no').onpointerdown=()=>reply(false);
+function code(){return $('pid').value.trim().replace(/[,"\s]+/g,' ')}
+addEventListener('keydown',e=>{
+  if($('task').hidden)return;
+  if(e.code==='Enter'&&!$('recall').hidden){e.preventDefault();submit()}
+  if(e.code==='KeyY'&&!e.repeat)reply(true);
+  if(e.code==='KeyN'&&!e.repeat)reply(false);
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!$('task').hidden)hidden++});
+$('copy').onclick=()=>{
+  const fail=()=>{$('csv').select();$('copy').textContent='Press Ctrl or Cmd + C to copy'};
+  try{navigator.clipboard.writeText($('csv').value).then(()=>$('copy').textContent='Copied',fail)}catch(e){fail()}
+};
+</script>
+</body>
+</html>
